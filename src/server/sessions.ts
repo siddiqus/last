@@ -22,6 +22,8 @@ const CWD_SCAN_LIMIT = 16 * 1024 * 1024;
 const CWD_FIELD = /"cwd":("(?:[^"\\]|\\.)*")/;
 const ENTRYPOINT_FIELD = /"entrypoint":("(?:[^"\\]|\\.)*")/;
 const HEADLESS_ENTRYPOINT = "sdk-cli";
+const ASSISTANT_ENTRY = /"type":("assistant")/;
+const CLEAR_COMMAND = "/clear";
 
 let allowlistCache: { at: number; dirs: Set<string> } | null = null;
 const headlessCache = new Map<string, boolean>();
@@ -69,6 +71,12 @@ async function isHeadless(sessionId: string): Promise<boolean> {
   return headless;
 }
 
+async function isEmptyClear(info: SDKSessionInfo): Promise<boolean> {
+  if (info.customTitle || info.summary !== CLEAR_COMMAND) return false;
+  const file = await findTranscriptFile(info.sessionId);
+  return file !== null && (await fieldInTranscript(file, ASSISTANT_ENTRY)) === null;
+}
+
 function toSummary(info: SDKSessionInfo, cwd: string | null): SessionSummary {
   return {
     createdAt: info.createdAt ?? null,
@@ -98,7 +106,7 @@ export async function fetchSessions(limit = 300): Promise<SessionSummary[]> {
     const page = await listSessions({ limit, offset });
     const visible = await Promise.all(
       page.map(async (info) => {
-        if (await isHeadless(info.sessionId)) return null;
+        if ((await isHeadless(info.sessionId)) || (await isEmptyClear(info))) return null;
         const summary = toSummary(info, await sessionCwd(info));
         return isPluginCwd(summary.cwd) ? null : summary;
       }),
